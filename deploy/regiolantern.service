@@ -1,0 +1,28 @@
+[Unit]
+Description=Regiolantern Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=regiolantern
+Group=regiolantern
+WorkingDirectory=/opt/regiolantern
+ExecStart=/opt/regiolantern/.venv/bin/python -m regiolantern
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=15
+# bad settings or a refused token: retrying can't help
+RestartPreventExitStatus=78
+
+# the server is shared, so the bot can't crowd out its neighbours
+MemoryMax=300M
+CPUQuota=50%
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target
