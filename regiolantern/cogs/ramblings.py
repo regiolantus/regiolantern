@@ -22,8 +22,8 @@ from ..text import from_a_person, to_comment
 log = logging.getLogger(__name__)
 
 NOTICE = (
-    "Messages in this thread also appear publicly on the site, under your server nickname: {url}\n"
-    "Edit or delete a message here and the site follows."
+    "**Note that messages in this thread also appear publicly on my site**: <{url}> under your server "
+    "nickname! If you edit or delete a message here it also updates on my site."
 )
 # the longest discord offers; a new message reopens an archived thread
 ARCHIVE_AFTER_MINUTES = 10080
@@ -98,13 +98,30 @@ class Ramblings(commands.Cog):
         except (SiteError, discord.HTTPException) as err:
             log.warning("Opening the thread for %s: %s. Trying again later.", slug, err)
 
-    async def post_notice(self, thread: discord.Thread, slug: str) -> None:
+    def notice_text(self, slug: str) -> str:
+        return NOTICE.format(url=f"{self.site.base_url}/ramblings/{slug}")
+
+    async def find_notice(self, thread: discord.Thread) -> discord.Message | None:
+        """The bot's first message in the thread; it writes nothing else there."""
         async for message in thread.history(limit=PAGE, oldest_first=True):
             if message.author == self.bot.user and message.type is discord.MessageType.default:
-                return
-        notice = await thread.send(
-            NOTICE.format(url=f"<{self.site.base_url}/ramblings/{slug}>"), suppress_embeds=True
-        )
+                return message
+        return None
+
+    async def update_notice(self, thread: discord.Thread, slug: str) -> None:
+        """Rewrites a notice posted before NOTICE was last changed."""
+        # discord refuses edits in an archived thread; it gets its turn once someone writes in it
+        if thread.archived:
+            return
+        notice = await self.find_notice(thread)
+        if notice and notice.content != self.notice_text(slug):
+            await notice.edit(content=self.notice_text(slug))
+            log.info("Updated the notice in %s", slug)
+
+    async def post_notice(self, thread: discord.Thread, slug: str) -> None:
+        if await self.find_notice(thread):
+            return
+        notice = await thread.send(self.notice_text(slug), suppress_embeds=True)
         try:
             await notice.pin()
         except discord.Forbidden:
@@ -224,6 +241,8 @@ class Ramblings(commands.Cog):
             # one thread's trouble shouldn't hold up the others
             try:
                 await self.sync_thread(thread_id, full)
+                if full and slug in self.threads:
+                    await self.update_notice(await self.channel(thread_id), slug)
             except (SiteError, discord.HTTPException) as err:
                 log.warning("Syncing %s: %s", slug, err)
                 self.synced.pop(thread_id, None)

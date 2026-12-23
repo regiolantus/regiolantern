@@ -56,7 +56,10 @@ class TestOpening:
 
         assert announcement.create_thread.await_args.kwargs["name"] == "Why I cook"
         [notice] = announcement.new_thread.messages
-        assert "publicly" in notice.clean_content and f"{SITE}/ramblings/{POST}" in notice.clean_content
+        assert notice.content == (
+            f"**Note that messages in this thread also appear publicly on my site**: <{SITE}/ramblings/{POST}> "
+            "under your server nickname! If you edit or delete a message here it also updates on my site."
+        )
         notice.pin.assert_awaited_once()
         assert world.site.sent("register") == [{"slug": POST, "thread_id": "600"}]
 
@@ -250,6 +253,24 @@ class TestCatchingUp:
         assert sum(len(s["messages"]) for s in syncs) == PAGE * 2 + 5
         assert syncs[0]["after"] == "0"
         assert all(a["through"] == b["after"] for a, b in pairwise(syncs))
+
+    async def test_a_full_round_rewrites_an_outdated_notice_only(self, world: World):
+        world.open()
+        [notice] = world.thread.messages
+        await world.cog.catch_up(full=False)
+        notice.edit.assert_not_awaited()
+        await world.cog.catch_up(full=True)
+        notice.edit.assert_awaited_once_with(content=world.cog.notice_text(POST))
+
+        notice.content = world.cog.notice_text(POST)
+        await world.cog.catch_up(full=True)
+        notice.edit.assert_awaited_once()
+
+    async def test_a_notice_in_an_archived_thread_is_left_alone(self, world: World):
+        world.open()
+        world.thread.archived = True
+        await world.cog.catch_up(full=True)
+        world.thread.messages[0].edit.assert_not_awaited()
 
     async def test_a_message_newer_than_the_range_is_left_to_on_message(self, world: World):
         world.open()

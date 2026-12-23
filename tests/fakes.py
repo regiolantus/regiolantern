@@ -32,6 +32,7 @@ def message(id: int, content: str = "hi", **changes: Any) -> Any:
         "author": member(),
         "webhook_id": None,
         "type": discord.MessageType.default,
+        "content": content,
         "clean_content": content,
         "attachments": [],
         "stickers": [],
@@ -42,6 +43,7 @@ def message(id: int, content: str = "hi", **changes: Any) -> Any:
         "guild": SimpleNamespace(fetch_member=AsyncMock(return_value=member())),
         "flags": SimpleNamespace(has_thread=False),
         "pin": AsyncMock(),
+        "edit": AsyncMock(),
     }
     return SimpleNamespace(**(fields | changes))
 
@@ -53,6 +55,7 @@ class Channel:
         self.id = id
         self.messages = messages or []
         self.next_id = 1000
+        self.archived = False
 
     async def history(self, limit: int | None, oldest_first: bool = False) -> AsyncIterator[Any]:
         ordered = sorted(self.messages, key=lambda m: m.id, reverse=not oldest_first)
