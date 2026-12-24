@@ -1,0 +1,288 @@
+"""Turns images, GIFs and videos into GIFs, with an optional caption in a white bar on top.
+
+The work is done by ffmpeg, in a process of its own. The files come from strangers, so ffmpeg only
+gets to open the kinds listed in FORMATS, and nothing they point to.
+"""
+
+import asyncio
+import json
+import os
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+# seconds. longer GIFs rarely fit in a Discord upload
+MAX_LENGTH = 15.0
+# width and frame rate, each smaller than the last: the next is tried when a GIF comes out too big
+SIZES = ((480, 15), (400, 12), (320, 10), (240, 8))
+# a phone held upright
+TALLEST = 16 / 9
+# past this, a single frame takes too much memory
+MAX_PIXELS = 50_000_000
+MAX_CAPTION = 200
+MAX_CAPTION_LINES = 12
+# too narrow to read a caption
+MIN_CAPTION_WIDTH = 120
+
+STILLS = ("png_pipe", "jpeg_pipe", "webp_pipe", "bmp_pipe")
+FORMATS = ",".join((*STILLS, "gif", "apng", "mov", "mp4", "matroska", "webm", "avi"))
+SAFE_INPUT = ("-protocol_whitelist", "file", "-format_whitelist", FORMATS)
+
+# what the EXIF orientation of a photo says to do to it
+TURNS = {
+    2: "hflip",
+    3: "hflip,vflip",
+    4: "vflip",
+    5: "transpose=0",
+    6: "transpose=1",
+    7: "transpose=3",
+    8: "transpose=2",
+}
+
+
+class GifError(Exception):
+    """It can't be made into a GIF. The message is for whoever asked."""
+
+
+@dataclass(frozen=True)
+class Media:
+    width: int
+    height: int
+    # None for still images, and for videos that don't say
+    length: float | None
+    still: bool
+    # the filter that puts a photo the right way up
+    turn: str = ""
+
+
+def parse_seconds(value: str) -> float:
+    """Reads "90", "1:30" or "01:02:03.5"."""
+    parts = value.strip().split(":")
+    if len(parts) > 3 or not all(p.replace(".", "", 1).isdigit() and p.isascii() for p in parts):
+        raise GifError(f"I can't read the time `{value[:20]}`. Try `5` for seconds, or `1:30`.")
+    total = 0.0
+    for part in parts:
+        total = total * 60 + float(part)
+    return total
+
+
+async def make_gif(
+    source: Path,
+    folder: Path,
+    max_bytes: int,
+    caption: str = "",
+    font: Path | None = None,
+    start: float = 0,
+    length: float | None = None,
+) -> Path:
+    """Makes a GIF of at most `max_bytes`, in `folder`.
+
+    `source` shouldn't have an extension: ffmpeg opens images differently when they do, in a way
+    FORMATS doesn't allow.
+    """
+    media = await probe(source)
+    if not media.still:
+        length = clip_length(media.length, start, length)
+
+    output = folder / "output.gif"
+    made: tuple[int, int, int] | None = None
+    for width, fps in SIZES:
+        # don't bother with a size that will clearly be too big still
+        if made and (width, fps) != SIZES[-1]:
+            old_width, old_fps, old_bytes = made
+            if old_bytes * (width / old_width) ** 2 * (fps / old_fps) > max_bytes:
+                continue
+        await render(source, media, folder, output, width, fps, caption, font, start, length)
+        size = output.stat().st_size
+        if size <= max_bytes:
+            return output
+        made = (width, fps, size)
+    raise GifError("The GIF comes out too big for Discord. Try a shorter part.")
+
+
+def clip_length(total: float | None, start: float, length: float | None) -> float:
+    """How much of a video to use, in seconds."""
+    if length is not None and length <= 0:
+        raise GifError("The duration has to be more than 0.")
+    if total is not None:
+        if start and start >= total:
+            raise GifError(f"The start is past the end: it's {total:.1f} seconds long.")
+        length = min(length or total, total - start)
+    if length is not None and length > MAX_LENGTH + 0.1:
+        raise GifError(
+            f"That's {length:.0f} seconds, and I stop at {MAX_LENGTH:.0f}. Pick a part of it with the start "
+            "and duration in `/gif`, or in **Apps > Make GIF** on the message."
+        )
+    return min(length or MAX_LENGTH, MAX_LENGTH)
+
+
+async def probe(source: Path) -> Media:
+    entries = (
+        "stream=codec_type,width,height:stream_disposition=attached_pic"
+        ":stream_side_data=rotation:format=format_name,duration"
+    )
+    try:
+        out = await run(
+            "ffprobe", "-v", "error", *SAFE_INPUT, "-show_entries", entries, "-of", "json", source
+        )
+    except FfmpegFailed as err:
+        raise GifError("I can't read that file. Images, GIFs and videos work.") from err
+    data = json.loads(out)
+    # the cover of an audio file counts as a video stream
+    streams = [
+        s
+        for s in data.get("streams", [])
+        if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+    ]
+    if not streams:
+        raise GifError("There's no picture in that file.")
+    width, height = streams[0].get("width", 0), streams[0].get("height", 0)
+    if not width or not height:
+        raise GifError("I can't read that file. It may be damaged, or an animated WebP.")
+    if width * height > MAX_PIXELS:
+        raise GifError(f"That's too large: {width}x{height} pixels.")
+
+    still = data["format"]["format_name"] in STILLS
+    turn = photo_turn(source) if still else ""
+    rotation = next((s["rotation"] for s in streams[0].get("side_data_list", []) if "rotation" in s), 0)
+    if turn.startswith("transpose") or not still and abs(int(rotation)) % 180 == 90:
+        width, height = height, width
+    length = data["format"].get("duration")
+    return Media(width, height, float(length) if length and not still else None, still, turn)
+
+
+def photo_turn(source: Path) -> str:
+    """ffmpeg versions differ on whether they follow a photo's EXIF orientation, so it's done here."""
+    try:
+        # reads the header only, not the picture
+        with Image.open(source) as image:
+            return TURNS.get(image.getexif().get(0x0112), "")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return ""
+
+
+async def render(
+    source: Path,
+    media: Media,
+    folder: Path,
+    output: Path,
+    max_width: int,
+    fps: int,
+    caption: str,
+    font: Path | None,
+    start: float,
+    length: float | None,
+) -> None:
+    width, height = fit(media.width, media.height, max_width)
+    # one thread: each more holds frames of its own in memory
+    inputs = ["-threads", "1", *SAFE_INPUT]
+    if media.still:
+        inputs += ["-noautorotate"]
+        steps = [media.turn] if media.turn else []
+    else:
+        inputs += ["-ss", str(start), "-t", str(length)]
+        steps = [f"fps={fps}"]
+    inputs += ["-i", source]
+    steps += [f"scale={width}:{height}:flags=lanczos", "setsar=1", "format=rgba"]
+    frames = f"[0:v]{','.join(steps)}"
+    if caption:
+        if width < MIN_CAPTION_WIDTH * max_width / SIZES[0][0]:
+            raise GifError("That's too narrow to put a caption on.")
+        bar = folder / "caption.png"
+        bar_height = draw_caption(caption, width, font, bar)
+        inputs += ["-i", bar]
+        frames += f",pad=iw:ih+{bar_height}:0:{bar_height}:white[padded];[padded][1:v]overlay=format=rgb"
+
+    # the palette is made in a run of its own: in one go, ffmpeg would hold every frame in memory
+    palette = folder / "palette.png"
+    stats, dither = ("full", "sierra2_4a") if media.still else ("diff", "bayer:bayer_scale=5")
+    quiet = ("-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_complex_threads", "1")
+    try:
+        graph = f"{frames},palettegen=stats_mode={stats}[out]"
+        one = ("-frames:v", "1", "-update", "1")
+        await run("ffmpeg", *quiet, *inputs, "-filter_complex", graph, "-map", "[out]", *one, palette)
+        colors = 2 if caption else 1
+        graph = f"{frames}[v];[v][{colors}:v]paletteuse=dither={dither}:diff_mode=rectangle[out]"
+        inputs += ["-i", palette]
+        await run("ffmpeg", *quiet, *inputs, "-filter_complex", graph, "-map", "[out]", "-loop", "0", output)
+    except FfmpegFailed as err:
+        raise GifError("I couldn't convert that file. It may be damaged.") from err
+
+
+def fit(width: int, height: int, max_width: int) -> tuple[int, int]:
+    """The size to scale to: as wide as allowed, unless that makes it too tall."""
+    scale = min(max_width / width, max_width * TALLEST / height)
+    return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+
+
+def draw_caption(text: str, width: int, font_path: Path | None, output: Path) -> int:
+    """Draws the caption bar, black on white like iFunny's. Returns its height."""
+    size = round(width * 0.08)
+    try:
+        font = ImageFont.truetype(str(font_path), size)
+    except OSError as err:
+        raise GifError("Captions aren't set up: I can't open my font.") from err
+
+    lines = wrap(text, font, width * 0.85)
+    if len(lines) > MAX_CAPTION_LINES:
+        raise GifError("That caption is too long.")
+    height = int(size * len(lines) + width * 0.1)
+    image = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(image)
+    spacing = height / (len(lines) + 1)
+    for i, line in enumerate(lines, 1):
+        # "ms": centred on x, with y at the foot of the letters
+        draw.text((width / 2, spacing * i + size / 4), line, fill="black", font=font, anchor="ms")
+    image.save(output)
+    return height
+
+
+def wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]:
+    lines = []
+    for paragraph in text.splitlines():
+        line = ""
+        for word in paragraph.split():
+            if line and font.getlength(f"{line} {word}") < max_width:
+                line += f" {word}"
+                continue
+            if line:
+                lines.append(line)
+            # a word wider than the bar is broken up
+            while font.getlength(word) > max_width:
+                end = next(n for n in range(2, len(word) + 1) if font.getlength(word[:n]) > max_width) - 1
+                lines.append(word[:end])
+                word = word[end:]
+            line = word
+        if line:
+            lines.append(line)
+    return lines
+
+
+class FfmpegFailed(Exception):
+    pass
+
+
+async def run(program: str, *args: str | Path) -> bytes:
+    """Runs ffmpeg or ffprobe, and stops it if whoever is waiting gives up."""
+    # not the bot's tokens
+    env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+    process = await asyncio.create_subprocess_exec(
+        program,
+        *map(str, args),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    try:
+        out, err = await process.communicate()
+    finally:
+        if process.returncode is None:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+    if process.returncode:
+        raise FfmpegFailed(err.decode(errors="replace").strip()[-500:])
+    return out

@@ -9,7 +9,7 @@ The Discord bot for [my site](https://site.regiolantus.workers.dev). Each [rambl
 3. The site posts its own comments into the thread through the same webhook. The bot ignores webhooks and bots, so nothing loops.
 4. Every five minutes the bot compares threads with the site and fixes anything either one missed. Once a day it does this for whole threads instead of the latest 100 messages.
 
-It reads only the announcement channel and those threads. Deleting a thread removes its messages from the site.
+For this it reads only the announcement channel and those threads. Deleting a thread removes its messages from the site.
 
 `/open-thread <slug>` announces an older rambling that has no thread yet. Only the bot's owner can use it.
 
@@ -26,6 +26,20 @@ A reminder pings only whoever set it, in the channel it was set in, or by DM wit
 
 Reminders and time zones are kept in `reminders.db`, a SQLite file in `DATA_DIR`. Back it up to keep them.
 
+## GIFs
+
+Makes an image, GIF or video posted on Discord into a GIF, with a caption in a white bar on top if you like. There are three ways to ask:
+
+- `/gif file [caption] [start] [duration]` with a file of your own
+- right-click anyone's message (hold it on a phone), then **Apps > Make GIF**
+- reply to anyone's message with `r!gif your caption`, or `@Regiolantern gif your caption`
+
+Discord doesn't tell bots which message a slash command replies to, which is why `/gif` itself can't caption someone else's.
+
+Videos can be up to 15 seconds; pick a part of a longer one with `start` and `duration`. A GIF too big for the server is made smaller until it fits.
+
+It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf` in `DATA_DIR`, or wherever `CAPTION_FONT` says. The font isn't in this repo because it isn't free to share.
+
 ## Layout
 
 | path | what |
@@ -34,6 +48,7 @@ Reminders and time zones are kept in `reminders.db`, a SQLite file in `DATA_DIR`
 | `regiolantern/site.py` | client for the site, with the sync API described at the top |
 | `regiolantern/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
 | `regiolantern/reminders.py` | where reminders are kept |
+| `regiolantern/gifs.py` | makes GIFs with ffmpeg, and draws the captions |
 | `regiolantern/text.py` | turns Discord messages into plain text |
 | `deploy/` | the systemd service |
 
@@ -53,9 +68,9 @@ uv run ruff check . && uv run ruff format .
 
 1. In the [Developer Portal](https://discord.com/developers/applications), open the application's **Bot** page and turn on **Message Content Intent**.
 2. Invite it with this link, using the application ID from **General Information**:
-   `https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=2252109051415552`
+   `https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=2252109051448320`
 
-   That grants View Channels, Send Messages, Embed Links, Read Message History, Create Public Threads, Send Messages in Threads and Pin Messages.
+   That grants View Channels, Send Messages, Embed Links, Attach Files, Read Message History, Create Public Threads, Send Messages in Threads and Pin Messages.
 
 ## Server setup
 
@@ -71,6 +86,15 @@ sudo /opt/regiolantern/.venv/bin/pip install -e /opt/regiolantern
 # settings, readable by the bot only
 sudo install -m 600 -o regiolantern -g regiolantern /opt/regiolantern/.env.example /opt/regiolantern/.env
 sudo vi /opt/regiolantern/.env
+
+# ffmpeg, which Oracle Linux doesn't package. on an ARM server: arm64 instead of amd64
+curl -LO https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
+tar xf ffmpeg-release-amd64-static.tar.xz
+sudo install -m 755 ffmpeg-*-static/ffmpeg ffmpeg-*-static/ffprobe /usr/local/bin/
+
+# the caption font, copied to the server beforehand
+sudo install -d -m 700 -o regiolantern -g regiolantern /var/lib/regiolantern
+sudo install -m 600 -o regiolantern -g regiolantern futura.otf /var/lib/regiolantern/futura.otf
 
 # lets systemd run it under SELinux
 sudo restorecon -R /opt/regiolantern

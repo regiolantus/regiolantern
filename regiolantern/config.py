@@ -18,6 +18,7 @@ class Config:
     site_url: str
     sync_token: str = field(repr=False)
     data_dir: Path
+    caption_font: Path
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:
@@ -37,10 +38,12 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
     if not parts.hostname or parts.scheme != "https" and not (local and parts.scheme == "http"):
         raise ConfigError("SITE_URL must start with https:// (http:// only for localhost).")
 
+    data_dir = Path(env.get("DATA_DIR", "").strip() or "data")
     return Config(
         discord_token=values["DISCORD_TOKEN"],
         ramblings_channel_id=int(values["RAMBLINGS_CHANNEL_ID"]),
         site_url=site_url,
         sync_token=values["DISCORD_SYNC_TOKEN"],
-        data_dir=Path(env.get("DATA_DIR", "").strip() or "data"),
+        data_dir=data_dir,
+        caption_font=Path(env.get("CAPTION_FONT", "").strip() or data_dir / "futura.otf"),
     )

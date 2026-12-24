@@ -10,5 +10,8 @@ __pycache__/
 # reminders
 data/
 
+# the caption font is not ours to share
+*.otf
+
 # tokens and ids
 .env

@@ -45,11 +45,16 @@ def test_reminders_have_a_default_place():
     assert load_config(ENV).data_dir == Path("data")
 
 
+def test_the_caption_font_sits_with_the_data_unless_told_otherwise():
+    assert load_config(ENV | {"DATA_DIR": "/data"}).caption_font == Path("/data/futura.otf")
+    assert load_config(ENV | {"CAPTION_FONT": "/fonts/a.otf"}).caption_font == Path("/fonts/a.otf")
+
+
 async def test_the_bot_loads_its_features(tmp_path):
     bot = Regiolantern(load_config(ENV | {"DATA_DIR": str(tmp_path / "new")}))
     for cog in COGS:
         await bot.load_extension(cog)
-    assert {c.name for c in bot.tree.get_commands()} == {"open-thread", "remind"}
+    assert {c.name for c in bot.tree.get_commands()} == {"open-thread", "remind", "gif", "Make GIF"}
     # what discord would be sent
     assert all(c.to_dict(bot.tree) for c in bot.tree.get_commands())
     await bot.close()
