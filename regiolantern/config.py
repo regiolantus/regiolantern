@@ -3,6 +3,7 @@
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -16,6 +17,7 @@ class Config:
     ramblings_channel_id: int
     site_url: str
     sync_token: str = field(repr=False)
+    data_dir: Path
 
 
 def load_config(env: Mapping[str, str] = os.environ) -> Config:
@@ -40,4 +42,5 @@ def load_config(env: Mapping[str, str] = os.environ) -> Config:
         ramblings_channel_id=int(values["RAMBLINGS_CHANNEL_ID"]),
         site_url=site_url,
         sync_token=values["DISCORD_SYNC_TOKEN"],
+        data_dir=Path(env.get("DATA_DIR", "").strip() or "data"),
     )

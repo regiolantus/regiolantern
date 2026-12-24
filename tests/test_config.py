@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import pytest
 
-from regiolantern.bot import Regiolantern
+from regiolantern.bot import COGS, Regiolantern
 from regiolantern.config import ConfigError, load_config
 
 ENV = {
@@ -39,8 +41,21 @@ def test_allows_http_for_a_local_site():
     assert load_config(ENV | {"SITE_URL": "http://localhost:4321"}).site_url == "http://localhost:4321"
 
 
-async def test_the_bot_loads_its_features():
-    bot = Regiolantern(load_config(ENV))
-    await bot.load_extension("regiolantern.cogs.ramblings")
-    assert [c.name for c in bot.tree.get_commands()] == ["open-thread"]
+def test_reminders_have_a_default_place():
+    assert load_config(ENV).data_dir == Path("data")
+
+
+async def test_the_bot_loads_its_features(tmp_path):
+    bot = Regiolantern(load_config(ENV | {"DATA_DIR": str(tmp_path / "new")}))
+    for cog in COGS:
+        await bot.load_extension(cog)
+    assert {c.name for c in bot.tree.get_commands()} == {"open-thread", "remind"}
+    # what discord would be sent
+    assert all(c.to_dict(bot.tree) for c in bot.tree.get_commands())
     await bot.close()
+
+
+def test_an_unusable_data_dir_is_a_config_error(tmp_path):
+    (tmp_path / "file").touch()
+    with pytest.raises(ConfigError, match="DATA_DIR"):
+        Regiolantern(load_config(ENV | {"DATA_DIR": str(tmp_path / "file")}))

@@ -102,7 +102,7 @@ class Ramblings(commands.Cog):
         return NOTICE.format(url=f"{self.site.base_url}/ramblings/{slug}")
 
     async def find_notice(self, thread: discord.Thread) -> discord.Message | None:
-        """The bot's first message in the thread; it writes nothing else there."""
+        """The bot's first message in the thread. Only reminders set there can come after it."""
         async for message in thread.history(limit=PAGE, oldest_first=True):
             if message.author == self.bot.user and message.type is discord.MessageType.default:
                 return message

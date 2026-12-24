@@ -13,12 +13,27 @@ It reads only the announcement channel and those threads. Deleting a thread remo
 
 `/open-thread <slug>` announces an older rambling that has no thread yet. Only the bot's owner can use it.
 
+## Reminders
+
+| command | what |
+| --- | --- |
+| `/remind set text time [date] [repeat] [private] [timezone]` | set one, e.g. `text:Raid time:6:30pm repeat:tue, thu` |
+| `/remind list` | see yours |
+| `/remind cancel` | cancel one. Moderators (Manage Messages) can also cancel anyone's repeating one that posts in a channel, by the number in its ping |
+| `/remind timezone` | set your time zone. Discord doesn't tell bots, so the first reminder needs it |
+
+A reminder pings only whoever set it, in the channel it was set in, or by DM with `private`. If the bot can't post in the channel any more, it sends a DM instead. Times follow the member's own clock, daylight saving included. Reminders that came due while the bot was down are sent, marked late, when it's back.
+
+Reminders and time zones are kept in `reminders.db`, a SQLite file in `DATA_DIR`. Back it up to keep them.
+
 ## Layout
 
 | path | what |
 | --- | --- |
 | `regiolantern/cogs/` | one file per feature. To add one, write a cog and list it in `COGS` in `bot.py` |
 | `regiolantern/site.py` | client for the site, with the sync API described at the top |
+| `regiolantern/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
+| `regiolantern/reminders.py` | where reminders are kept |
 | `regiolantern/text.py` | turns Discord messages into plain text |
 | `deploy/` | the systemd service |
 
@@ -71,5 +86,8 @@ To update:
 ```sh
 sudo git -C /opt/regiolantern pull
 sudo /opt/regiolantern/.venv/bin/pip install -e /opt/regiolantern
+# in case the service changed
+sudo cp /opt/regiolantern/deploy/regiolantern.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl restart regiolantern
 ```

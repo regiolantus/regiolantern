@@ -9,6 +9,10 @@ Group=regiolantern
 WorkingDirectory=/opt/regiolantern
 ExecStart=/opt/regiolantern/.venv/bin/python -m regiolantern
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# reminders are kept here: /var/lib/regiolantern, the one place the bot can write
+Environment=DATA_DIR=/var/lib/regiolantern
+StateDirectory=regiolantern
+StateDirectoryMode=0700
 Restart=always
 RestartSec=15
 # bad settings or a refused token: retrying can't help

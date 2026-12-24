@@ -7,5 +7,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# reminders
+data/
+
 # tokens and ids
 .env

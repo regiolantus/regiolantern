@@ -4,9 +4,10 @@ import discord
 from discord.ext import commands
 
 from .config import Config
+from .reminders import ReminderStore
 from .site import Site
 
-COGS = ("regiolantern.cogs.ramblings",)
+COGS = ("regiolantern.cogs.ramblings", "regiolantern.cogs.reminders")
 
 
 class Regiolantern(commands.Bot):
@@ -24,6 +25,7 @@ class Regiolantern(commands.Bot):
         )
         self.config = config
         self.site = Site(config.site_url, config.sync_token)
+        self.reminders = ReminderStore(config.data_dir / "reminders.db")
 
     async def setup_hook(self) -> None:
         for cog in COGS:
@@ -33,3 +35,4 @@ class Regiolantern(commands.Bot):
     async def close(self) -> None:
         await super().close()
         await self.site.close()
+        self.reminders.close()
