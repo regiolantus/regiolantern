@@ -7,11 +7,14 @@ gets to open the kinds listed in FORMATS, and nothing they point to.
 import asyncio
 import json
 import os
+import sys
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+from . import webp
 
 # seconds. longer GIFs rarely fit in a Discord upload
 MAX_LENGTH = 15.0
@@ -21,6 +24,8 @@ SIZES = ((480, 15), (400, 12), (320, 10), (240, 8))
 TALLEST = 16 / 9
 # past this, a single frame takes too much memory
 MAX_PIXELS = 50_000_000
+# an animated WebP takes several frames' worth
+MAX_WEBP_PIXELS = 5_000_000
 MAX_CAPTION = 200
 MAX_CAPTION_LINES = 12
 # too narrow to read a caption
@@ -55,6 +60,9 @@ class Media:
     still: bool
     # the filter that puts a photo the right way up
     turn: str = ""
+    animated_webp: bool = False
+    # the frame rate of what webp.unpack() made
+    unpacked_fps: int | None = None
 
 
 def parse_seconds(value: str) -> float:
@@ -85,6 +93,9 @@ async def make_gif(
     media = await probe(source)
     if not media.still:
         length = clip_length(media.length, start, length)
+    if media.animated_webp:
+        source = await unpack_webp(source, media, folder, start, length)
+        media, start = replace(media, unpacked_fps=webp.FPS), 0
 
     output = folder / "output.gif"
     made: tuple[int, int, int] | None = None
@@ -118,7 +129,23 @@ def clip_length(total: float | None, start: float, length: float | None) -> floa
     return min(length or MAX_LENGTH, MAX_LENGTH)
 
 
+async def unpack_webp(source: Path, media: Media, folder: Path, start: float, length: float) -> Path:
+    output = folder / "unpacked"
+    width, height = fit(media.width, media.height, min(media.width, SIZES[0][0]))
+    args = (source, output, str(start), str(length), str(width), str(height))
+    try:
+        await run(sys.executable, "-m", "regiolantern.webp", *args)
+    except ProcessFailed as err:
+        raise GifError("I can't read that WebP. It may be damaged.") from err
+    return output
+
+
 async def probe(source: Path) -> Media:
+    if animation := await asyncio.to_thread(webp.read_animation, source):
+        width, height = animation.width, animation.height
+        if width * height > MAX_WEBP_PIXELS:
+            raise GifError(f"That's too large: {width}x{height} pixels.")
+        return Media(width, height, sum(animation.frames), still=False, animated_webp=True)
     entries = (
         "stream=codec_type,width,height:stream_disposition=attached_pic"
         ":stream_side_data=rotation:format=format_name,duration"
@@ -127,7 +154,7 @@ async def probe(source: Path) -> Media:
         out = await run(
             "ffprobe", "-v", "error", *SAFE_INPUT, "-show_entries", entries, "-of", "json", source
         )
-    except FfmpegFailed as err:
+    except ProcessFailed as err:
         raise GifError("I can't read that file. Images, GIFs and videos work.") from err
     data = json.loads(out)
     # the cover of an audio file counts as a video stream
@@ -140,7 +167,7 @@ async def probe(source: Path) -> Media:
         raise GifError("There's no picture in that file.")
     width, height = streams[0].get("width", 0), streams[0].get("height", 0)
     if not width or not height:
-        raise GifError("I can't read that file. It may be damaged, or an animated WebP.")
+        raise GifError("I can't read that file. It may be damaged.")
     if width * height > MAX_PIXELS:
         raise GifError(f"That's too large: {width}x{height} pixels.")
 
@@ -183,6 +210,8 @@ async def render(
         steps = [media.turn] if media.turn else []
     else:
         inputs += ["-ss", str(start), "-t", str(length)]
+        if media.unpacked_fps:
+            inputs += ["-f", "png_pipe", "-framerate", str(media.unpacked_fps)]
         steps = [f"fps={fps}"]
     inputs += ["-i", source]
     steps += [f"scale={width}:{height}:flags=lanczos", "setsar=1", "format=rgba"]
@@ -200,14 +229,17 @@ async def render(
     stats, dither = ("full", "sierra2_4a") if media.still else ("diff", "bayer:bayer_scale=5")
     quiet = ("-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-filter_complex_threads", "1")
     try:
-        graph = f"{frames},palettegen=stats_mode={stats}[out]"
+        # "diff" counts a color when it changes to another, so it misses what stays until the end. a
+        # blank frame after the last makes everything change
+        blank = "" if media.still else ",tpad=stop=1"
+        graph = f"{frames}{blank},palettegen=stats_mode={stats}[out]"
         one = ("-frames:v", "1", "-update", "1")
         await run("ffmpeg", *quiet, *inputs, "-filter_complex", graph, "-map", "[out]", *one, palette)
         colors = 2 if caption else 1
         graph = f"{frames}[v];[v][{colors}:v]paletteuse=dither={dither}:diff_mode=rectangle[out]"
         inputs += ["-i", palette]
         await run("ffmpeg", *quiet, *inputs, "-filter_complex", graph, "-map", "[out]", "-loop", "0", output)
-    except FfmpegFailed as err:
+    except ProcessFailed as err:
         raise GifError("I couldn't convert that file. It may be damaged.") from err
 
 
@@ -260,12 +292,23 @@ def wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]
     return lines
 
 
-class FfmpegFailed(Exception):
+class ProcessFailed(Exception):
     pass
 
 
+async def check_ffmpeg() -> str | None:
+    """What's wrong with ffmpeg here, if anything. Runs it: one for another kind of processor is found too,
+    but won't start."""
+    for program in ("ffmpeg", "ffprobe"):
+        try:
+            await run(program, "-version")
+        except (OSError, ProcessFailed) as err:
+            return f"{program}: {err}"
+    return None
+
+
 async def run(program: str, *args: str | Path) -> bytes:
-    """Runs ffmpeg or ffprobe, and stops it if whoever is waiting gives up."""
+    """Runs a program, and stops it if whoever is waiting gives up."""
     # not the bot's tokens
     env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
     process = await asyncio.create_subprocess_exec(
@@ -284,5 +327,5 @@ async def run(program: str, *args: str | Path) -> bytes:
                 process.kill()
             await process.wait()
     if process.returncode:
-        raise FfmpegFailed(err.decode(errors="replace").strip()[-500:])
+        raise ProcessFailed(err.decode(errors="replace").strip()[-500:])
     return out

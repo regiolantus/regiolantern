@@ -14,6 +14,7 @@ from regiolantern import gifs
 from regiolantern.cogs import gifs as cog_module
 from regiolantern.cogs.gifs import NOTHING_THERE, GifForm, Gifs, Source, download, find_source
 from regiolantern.gifs import GifError, clip_length, fit, make_gif, parse_seconds, probe, wrap
+from regiolantern.webp import read_animation
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg isn't installed")
 PLENTY = 10 * 1024 * 1024
@@ -89,6 +90,56 @@ async def test_moving_pictures_become_gifs(tmp_path, font, name):
         assert image.n_frames > 20
         assert image.width == 480 and image.height > 300
         assert image.convert("RGB").getpixel((2, 2)) == (255, 255, 255)
+
+
+COLORS = ("red", "lime", "blue")
+
+
+def animated_webp(path: Path, milliseconds: int = 400, size: tuple[int, int] = (320, 180)) -> Path:
+    first, *others = [Image.new("RGB", size, color) for color in COLORS]
+    first.save(path, "WEBP", save_all=True, append_images=others, duration=milliseconds, lossless=True)
+    return path
+
+
+def test_reads_the_headers_of_animated_webps(tmp_path):
+    animation = read_animation(animated_webp(tmp_path / "in"))
+    assert (animation.width, animation.height, animation.frames) == (320, 180, (0.4, 0.4, 0.4))
+    assert read_animation(animated_webp(tmp_path / "in", 0)).frames == (0.1, 0.1, 0.1)
+    Image.new("RGB", (9, 9)).save(tmp_path / "still", "WEBP")
+    (tmp_path / "empty").touch()
+    assert read_animation(tmp_path / "still") is None
+    assert read_animation(tmp_path / "empty") is None
+
+
+@needs_ffmpeg
+async def test_animated_webps_keep_moving(tmp_path, font):
+    source = animated_webp(tmp_path / "in")
+    gif = await make_gif(source, tmp_path, PLENTY, "caption", font)
+    assert (await probe(gif)).length == pytest.approx(1.2, abs=0.1)
+    with Image.open(gif) as image:
+        seen = []
+        for index in range(image.n_frames):
+            image.seek(index)
+            pixel = image.convert("RGB").getpixel((240, image.height - 20))
+            seen.append(COLORS[pixel.index(max(pixel))])
+    assert list(dict.fromkeys(seen)) == list(COLORS)
+
+    part = await make_gif(source, tmp_path, PLENTY, start=0.8, length=0.4)
+    with Image.open(part) as image:
+        assert image.convert("RGB").getpixel((240, 100))[2] > 240
+
+
+@needs_ffmpeg
+async def test_refuses_webps_it_cannot_take(tmp_path):
+    source = animated_webp(tmp_path / "in")
+    data = bytearray(source.read_bytes())
+    (tmp_path / "cut").write_bytes(data[:80])
+    with pytest.raises(GifError, match="damaged"):
+        await make_gif(tmp_path / "cut", tmp_path, PLENTY)
+    data[24:30] = b"\xff" * 6
+    source.write_bytes(data)
+    with pytest.raises(GifError, match="too large"):
+        await make_gif(source, tmp_path, PLENTY)
 
 
 @needs_ffmpeg
@@ -180,6 +231,17 @@ async def test_giving_up_stops_ffmpeg(monkeypatch):
     assert started[0].returncode is not None
 
 
+async def test_notices_an_ffmpeg_that_does_not_run(monkeypatch):
+    broken = AsyncMock(side_effect=OSError(8, "Exec format error"))
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", broken)
+    assert "Exec format error" in await gifs.check_ffmpeg()
+
+
+@needs_ffmpeg
+async def test_is_happy_with_one_that_does():
+    assert await gifs.check_ffmpeg() is None
+
+
 # --- finding the picture ----------------------------------------------------------------
 
 
@@ -204,6 +266,19 @@ PICKED = discord.Embed.from_dict(
         },
     }
 )
+
+
+def test_asks_discord_for_the_whole_animation():
+    def found(url: str, flags: int = 0) -> str:
+        thumbnail = {"url": "https://x.test/a", "proxy_url": url, "flags": flags}
+        return find_source(
+            message(embeds=[discord.Embed.from_dict({"type": "image", "thumbnail": thumbnail})])
+        ).url
+
+    proxy = "https://images-ext-1.discordapp.net/external/x/https/pbs.twimg.com/"
+    assert found(proxy + "a.webp") == proxy + "a.webp?animated=true"
+    assert found(proxy + "a?b", discord.AttachmentFlags(animated=True).value) == proxy + "a?b&animated=true"
+    assert found(proxy + "a.png") == proxy + "a.png"
 
 
 def test_finds_what_was_posted():
@@ -284,6 +359,7 @@ def context(replied: Any = None, **changes: Any) -> Any:
         "bot_permissions": EVERYTHING,
         "typing": MagicMock(),
         "reply": AsyncMock(),
+        "send": AsyncMock(),
     }
     return SimpleNamespace(**(fields | changes))
 
@@ -362,7 +438,26 @@ async def test_a_reply_captions_the_message_it_answers(cog):
 
 
 async def test_a_reply_without_attach_files_says_so(cog):
-    allowed = discord.Permissions(view_channel=True, send_messages=True)
+    allowed = discord.Permissions(view_channel=True, send_messages=True, read_message_history=True)
     ctx = context(message(attachments=[attachment()]), bot_permissions=allowed)
     await cog.gif_reply.callback(cog, ctx, caption="hi")
     assert "Attach Files" in ctx.reply.await_args.args[0]
+
+
+async def test_answers_without_replying_when_it_cannot_read_history(cog):
+    allowed = discord.Permissions(view_channel=True, send_messages=True, attach_files=True)
+    ctx = context(message(attachments=[attachment()]), bot_permissions=allowed)
+    await cog.gif_reply.callback(cog, ctx, caption="hi")
+    assert ctx.send.await_args.kwargs["file"].filename == "cat.gif"
+    ctx = context(message(), bot_permissions=allowed)
+    await cog.gif_reply.callback(cog, ctx, caption="hi")
+    assert ctx.send.await_args.args[0] == NOTHING_THERE
+    ctx.reply.assert_not_awaited()
+
+
+async def test_a_reply_that_breaks_is_answered(cog):
+    cog.fails = OSError(8, "Exec format error")
+    ctx = context(message(attachments=[attachment()]))
+    await cog.gif_reply.callback(cog, ctx, caption="hi")
+    assert "went wrong" in ctx.reply.await_args.args[0]
+    assert not cog.waiting

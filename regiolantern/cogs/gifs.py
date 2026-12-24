@@ -9,10 +9,10 @@ import asyncio
 import io
 import logging
 import re
-import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePath
+from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -21,7 +21,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from ..bot import Regiolantern
-from ..gifs import MAX_CAPTION, GifError, make_gif, parse_seconds
+from ..gifs import MAX_CAPTION, GifError, check_ffmpeg, make_gif, parse_seconds
 from ..text import CUSTOM_EMOJI
 from .reminders import can_post
 
@@ -40,6 +40,7 @@ HOSTS = re.compile(
 )
 
 NOTHING_THERE = "There's no image, GIF or video in that message."
+WENT_WRONG = "Something went wrong with that one."
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,12 @@ def from_embed(embed: discord.Embed) -> Source | None:
     """GIFs from Discord's picker, and links straight to an image, arrive as embeds."""
     media = {"gifv": embed.video, "image": embed.thumbnail}.get(embed.type)
     url = media and (media.proxy_url or media.url)
-    return Source(url) if url else None
+    if not url:
+        return None
+    if embed.type == "image" and (media.flags.animated or "webp" in url.lower()):
+        # or discord's proxy answers with only the first frame of an animated WebP
+        url += ("&" if "?" in url else "?") + "animated=true"
+    return Source(url)
 
 
 def find_source(message: discord.Message) -> Source | None:
@@ -138,8 +144,8 @@ class Gifs(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.tree.add_command(self.menu)
-        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-            log.warning("ffmpeg and ffprobe aren't installed, so making GIFs won't work.")
+        if problem := await check_ffmpeg():
+            log.warning("Making GIFs won't work: ffmpeg doesn't run here (%s).", problem)
         if not self.font.is_file():
             log.warning("There's no caption font at %s, so captions won't work.", self.font.absolute())
 
@@ -197,9 +203,19 @@ class Gifs(commands.Cog):
                 raise GifError(NOTHING_THERE)
             async with ctx.typing():
                 file = await self.make(ctx.author.id, ctx.guild, source, caption)
-            await ctx.reply(file=file, mention_author=False)
+            await self.respond(ctx, file=file)
         except GifError as err:
-            await ctx.reply(str(err), mention_author=False)
+            await self.respond(ctx, str(err))
+        except Exception:
+            log.exception("Making a GIF failed")
+            await self.respond(ctx, WENT_WRONG)
+
+    async def respond(self, ctx: commands.Context, content: str | None = None, **options: Any) -> None:
+        # discord refuses replies from who can't read the channel's history
+        if ctx.bot_permissions.read_message_history:
+            await ctx.reply(content, mention_author=False, **options)
+        else:
+            await ctx.send(content, **options)
 
     async def replied_to(self, message: discord.Message) -> discord.Message:
         """The message this one replies to, or itself when it's no reply."""
@@ -239,7 +255,7 @@ class Gifs(commands.Cog):
             problem = str(err)
         except Exception:
             log.exception("Making a GIF failed")
-            problem = "Something went wrong with that one."
+            problem = WENT_WRONG
         # "thinking..." is there for everyone to see; what went wrong is only for who asked
         await interaction.delete_original_response()
         await interaction.followup.send(problem, ephemeral=True)

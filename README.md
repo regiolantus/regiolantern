@@ -49,6 +49,7 @@ It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf`
 | `regiolantern/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
 | `regiolantern/reminders.py` | where reminders are kept |
 | `regiolantern/gifs.py` | makes GIFs with ffmpeg, and draws the captions |
+| `regiolantern/webp.py` | reads animated WebP, which ffmpeg can't |
 | `regiolantern/text.py` | turns Discord messages into plain text |
 | `deploy/` | the systemd service |
 
@@ -87,10 +88,11 @@ sudo /opt/regiolantern/.venv/bin/pip install -e /opt/regiolantern
 sudo install -m 600 -o regiolantern -g regiolantern /opt/regiolantern/.env.example /opt/regiolantern/.env
 sudo vi /opt/regiolantern/.env
 
-# ffmpeg, which Oracle Linux doesn't package. on an ARM server: arm64 instead of amd64
-curl -LO https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-tar xf ffmpeg-release-amd64-static.tar.xz
-sudo install -m 755 ffmpeg-*-static/ffmpeg ffmpeg-*-static/ffprobe /usr/local/bin/
+# ffmpeg, which Oracle Linux doesn't package. it has to match the processor: amd64, or arm64 on ARM
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -LO https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-$arch-static.tar.xz
+tar xf ffmpeg-release-$arch-static.tar.xz
+sudo install -m 755 ffmpeg-*-$arch-static/ffmpeg ffmpeg-*-$arch-static/ffprobe /usr/local/bin/
 
 # the caption font, copied to the server beforehand
 sudo install -d -m 700 -o regiolantern -g regiolantern /var/lib/regiolantern
