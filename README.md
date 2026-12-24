@@ -38,7 +38,7 @@ Discord doesn't tell bots which message a slash command replies to, which is why
 
 Videos can be up to 15 seconds; pick a part of a longer one with `start` and `duration`. A GIF too big for the server is made smaller until it fits.
 
-It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf` in `DATA_DIR`, or wherever `CAPTION_FONT` says. The font isn't in this repo because it isn't free to share.
+It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf` in `DATA_DIR`, or wherever `CAPTION_FONT` says. The font isn't in this repo because it isn't free to share. Characters it doesn't have, like Chinese, are drawn in Noto Sans CJK if that's installed. Emoji are pictures from [Twemoji](https://github.com/jdecked/twemoji), licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). A server's own emoji are written as their name.
 
 ## Layout
 
@@ -49,6 +49,7 @@ It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf`
 | `regiolantern/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
 | `regiolantern/reminders.py` | where reminders are kept |
 | `regiolantern/gifs.py` | makes GIFs with ffmpeg, and draws the captions |
+| `regiolantern/emoji.py` | finds emoji, and has a picture of each in `twemoji.zip` |
 | `regiolantern/webp.py` | reads animated WebP, which ffmpeg can't |
 | `regiolantern/text.py` | turns Discord messages into plain text |
 | `deploy/` | the systemd service |
@@ -97,6 +98,9 @@ sudo install -m 755 ffmpeg-*-$arch-static/ffmpeg ffmpeg-*-$arch-static/ffprobe /
 # the caption font, copied to the server beforehand
 sudo install -d -m 700 -o regiolantern -g regiolantern /var/lib/regiolantern
 sudo install -m 600 -o regiolantern -g regiolantern futura.otf /var/lib/regiolantern/futura.otf
+
+# the one for Chinese, Japanese and Korean captions
+sudo dnf install -y google-noto-sans-cjk-ttc-fonts
 
 # lets systemd run it under SELinux
 sudo restorecon -R /opt/regiolantern

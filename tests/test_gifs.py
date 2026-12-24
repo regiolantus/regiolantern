@@ -10,7 +10,7 @@ import discord
 import pytest
 from PIL import Image, ImageFont
 
-from regiolantern import gifs
+from regiolantern import emoji, gifs
 from regiolantern.cogs import gifs as cog_module
 from regiolantern.cogs.gifs import NOTHING_THERE, GifForm, Gifs, Source, download, find_source
 from regiolantern.gifs import GifError, clip_length, fit, make_gif, parse_seconds, probe, wrap
@@ -71,10 +71,75 @@ def test_sizes_fit_a_box():
 
 def test_captions_wrap(font):
     drawn = ImageFont.truetype(str(font), 40)
-    lines = wrap("one two three four\nfive " + "x" * 60, drawn, 300)
+    lines = wrap("one two three four\nfive " + "x" * 60, drawn.getlength, 300)
     assert "".join(lines).replace(" ", "") == "onetwothreefourfive" + "x" * 60
     assert all(drawn.getlength(line) <= 300 for line in lines)
     assert "five" in lines
+
+
+def test_chinese_wraps_between_characters():
+    # as if every character were 10 wide
+    def wrapped(text: str) -> list[str]:
+        return wrap(text, lambda s: len(s) * 10, 55)
+
+    assert wrapped("ok 今天天气很好") == ["ok 今天", "天气很好"]
+    assert wrapped("今天天气好，走吧") == ["今天天气", "好，走吧"]
+    assert wrapped("今天天气「好」") == ["今天天气", "「好」"]
+    assert wrapped("don't stop") == ["don't", "stop"]
+
+
+THUMB, FAMILY, FLAG, HEART = "👍🏽", "👨‍👩‍👧", "🇯🇵", "❤️"
+
+
+def test_finds_whole_emoji():
+    found = list(emoji.split(f"a{THUMB}{FAMILY}{FLAG}{HEART}1️⃣1"))
+    assert [text for text, _ in found] == ["a", THUMB, FAMILY, FLAG, HEART, "1️⃣", "1"]
+    assert [name for _, name in found] == [
+        None,
+        "1f44d-1f3fd.png",
+        "1f468-200d-1f469-200d-1f467.png",
+        "1f1ef-1f1f5.png",
+        "2764.png",
+        "31-20e3.png",
+        None,
+    ]
+    # with or without the invisible characters some keyboards leave out
+    assert next(emoji.split("❤‍🔥"))[1] == next(emoji.split("❤️‍🔥"))[1] == "2764-fe0f-200d-1f525.png"
+
+
+def test_every_emoji_has_a_picture_that_opens():
+    assert len(emoji.names()) > 3500
+    assert emoji.picture(emoji.names()["😂"], 38).size == (38, 38)
+
+
+def test_emoji_are_drawn_and_wrapped_whole(font, tmp_path):
+    drawn = gifs.CaptionFont(font, 40)
+    text = drawn.take_emoji(f"hi {FAMILY}{FAMILY}{THUMB}\u200d ©")
+    # one character each, and nothing invisible left to draw as a box
+    assert len(text) == len("hi 123 ©") and text[3] == text[4] != text[5] and text.endswith(" ©")
+    assert drawn.length(text[3:6]) == pytest.approx(3 * 40 * gifs.EMOJI_SPACE)
+
+    gifs.draw_caption("🟥" * 30, 480, font, tmp_path / "caption.png")
+    with Image.open(tmp_path / "caption.png") as image:
+        colors = {color for _, color in image.getcolors(1 << 20)}
+        # all of them inside the bar, over several lines
+        assert image.height > 100 and (255, 255, 255) in colors
+        assert any(r > 200 and g < 80 and b < 100 for r, g, b in colors)
+        assert all(image.getpixel((x, y)) == (255, 255, 255) for x in (5, 474) for y in range(image.height))
+
+
+def test_only_missing_characters_take_the_fallback(font, monkeypatch):
+    fallback = gifs.fallback_path()
+    if not fallback:
+        pytest.skip("no fallback font is installed")
+    mixed = gifs.CaptionFont(font, 40)
+    main, other = mixed.fonts
+    assert mixed.runs("hi 你好!") == [(main, "hi "), (other, "你好"), (main, "!")]
+    assert mixed.length("hi 你好!") == main.getlength("hi ") + other.getlength("你好") + main.getlength("!")
+
+    monkeypatch.setattr(gifs, "FALLBACK_FONTS", ())
+    alone = gifs.CaptionFont(font, 40)
+    assert alone.runs("hi 你好") == [(alone.fonts[0], "hi 你好")]
 
 
 @needs_ffmpeg

@@ -7,14 +7,17 @@ gets to open the kinds listed in FORMATS, and nothing they point to.
 import asyncio
 import json
 import os
+import re
 import sys
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
+from itertools import count, groupby
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import webp
+from . import emoji, webp
 
 # seconds. longer GIFs rarely fit in a Discord upload
 MAX_LENGTH = 15.0
@@ -30,6 +33,28 @@ MAX_CAPTION = 200
 MAX_CAPTION_LINES = 12
 # too narrow to read a caption
 MIN_CAPTION_WIDTH = 120
+
+# for characters the caption font doesn't have, Chinese above all. the first of these that's installed
+FALLBACK_FONTS = (
+    # Oracle Linux: google-noto-sans-cjk-ttc-fonts
+    Path("/usr/share/fonts/google-noto-cjk/NotoSansCJK-Black.ttc"),
+    # comes with Windows
+    Path("C:/Windows/Fonts/msyhbd.ttc"),
+)
+# never assigned to a character, so no font has it
+NO_CHARACTER = "\U0010ffff"
+# what a character is drawn with: a font, or for emoji a picture
+Look = ImageFont.FreeTypeFont | Image.Image
+# characters set aside for private use, to stand for emoji
+FIRST_STAND_IN = 0xF0000
+# how wide an emoji is with the space around it, to its height
+EMOJI_SPACE = 1.1
+
+# where a line can break inside a word: around each Chinese character or Japanese kana, but not
+# between one and the punctuation that belongs to it
+CJK = "\u2e80-\u2fff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"
+OPENING, CLOSING = "（「『《【〈", "，。、！？：；）」』》】〉…～"
+PIECES = re.compile(f"[{OPENING}]*(?:[{CJK}]|[^{CJK}{OPENING}{CLOSING}]+)[{CLOSING}]*|.")
 
 STILLS = ("png_pipe", "jpeg_pipe", "webp_pipe", "bmp_pipe")
 FORMATS = ",".join((*STILLS, "gif", "apng", "mov", "mp4", "matroska", "webm", "avi"))
@@ -249,44 +274,124 @@ def fit(width: int, height: int, max_width: int) -> tuple[int, int]:
     return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
 
 
+def fallback_path() -> Path | None:
+    return next((path for path in FALLBACK_FONTS if path.is_file()), None)
+
+
+class CaptionFont:
+    """The caption font, with another to draw the characters it doesn't have, and pictures for emoji."""
+
+    def __init__(self, path: Path | None, size: int) -> None:
+        self.size = size
+        try:
+            self.fonts = [ImageFont.truetype(str(path), size)]
+        except OSError as err:
+            raise GifError("Captions aren't set up: I can't open my font.") from err
+        if fallback := fallback_path():
+            self.fonts.append(open_chinese(fallback, size))
+        # what to draw each character with
+        self.looks: dict[str, Look] = {}
+
+    def take_emoji(self, text: str) -> str:
+        """Puts one made-up character in place of each emoji, which can be several. From then on it's
+        text like any other, that draws as the emoji's picture."""
+        stand_ins: dict[str, str] = {}
+        result = ""
+        for part, name in emoji.split(text):
+            # signs like © are only emoji when asked for
+            if name is None or len(part) == 1 and has_glyph(self.fonts[0], part):
+                result += part
+                continue
+            if name not in stand_ins:
+                stand_ins[name] = chr(FIRST_STAND_IN + len(stand_ins))
+                self.looks[stand_ins[name]] = emoji.picture(name, self.size)
+            result += stand_ins[name]
+        return emoji.INVISIBLE.sub("", result)
+
+    def look_of(self, char: str) -> Look:
+        if char not in self.looks:
+            self.looks[char] = next((f for f in self.fonts if has_glyph(f, char)), self.fonts[0])
+        return self.looks[char]
+
+    def runs(self, text: str) -> list[tuple[Look, str]]:
+        """The text in pieces that are each drawn with one thing."""
+        return [(look, "".join(chars)) for look, chars in groupby(text, self.look_of)]
+
+    def run_length(self, look: Look, run: str) -> float:
+        if isinstance(look, Image.Image):
+            return self.size * EMOJI_SPACE * len(run)
+        return look.getlength(run)
+
+    def length(self, text: str) -> float:
+        return sum(self.run_length(look, run) for look, run in self.runs(text))
+
+    def draw(self, image: Image.Image, middle: float, foot: float, text: str) -> None:
+        draw = ImageDraw.Draw(image)
+        x = middle - self.length(text) / 2
+        for look, run in self.runs(text):
+            if isinstance(look, Image.Image):
+                for i in range(len(run)):
+                    left = x + self.size * (EMOJI_SPACE * (i + 0.5) - 0.5)
+                    # a little below the line, so it's level with the capitals
+                    image.paste(look, (round(left), round(foot - self.size * 0.85)), look)
+            else:
+                # "ls": starting at x, with y at the foot of the letters
+                draw.text((x, foot), run, fill="black", font=look, anchor="ls")
+            x += self.run_length(look, run)
+
+
+def open_chinese(path: Path, size: int) -> ImageFont.FreeTypeFont:
+    """Noto keeps a font per language in one file, which draw some characters differently. The one for
+    simplified Chinese has the Japanese and Korean ones too."""
+    first = ImageFont.truetype(str(path), size)
+    with suppress(OSError):
+        for index in count(1):
+            font = ImageFont.truetype(str(path), size, index=index)
+            if font.getname()[0] == "Noto Sans CJK SC":
+                return font
+    return first
+
+
+def has_glyph(font: ImageFont.FreeTypeFont, char: str) -> bool:
+    """Pillow can't say, but draws every character a font doesn't have the same way."""
+    drawn, missing = font.getmask(char), font.getmask(NO_CHARACTER)
+    return drawn.size != missing.size or bytes(drawn) != bytes(missing)
+
+
 def draw_caption(text: str, width: int, font_path: Path | None, output: Path) -> int:
     """Draws the caption bar, black on white like iFunny's. Returns its height."""
     size = round(width * 0.08)
-    try:
-        font = ImageFont.truetype(str(font_path), size)
-    except OSError as err:
-        raise GifError("Captions aren't set up: I can't open my font.") from err
-
-    lines = wrap(text, font, width * 0.85)
+    font = CaptionFont(font_path, size)
+    lines = wrap(font.take_emoji(text), font.length, width * 0.85)
     if len(lines) > MAX_CAPTION_LINES:
         raise GifError("That caption is too long.")
     height = int(size * len(lines) + width * 0.1)
     image = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(image)
     spacing = height / (len(lines) + 1)
     for i, line in enumerate(lines, 1):
-        # "ms": centred on x, with y at the foot of the letters
-        draw.text((width / 2, spacing * i + size / 4), line, fill="black", font=font, anchor="ms")
+        font.draw(image, width / 2, spacing * i + size / 4, line)
     image.save(output)
     return height
 
 
-def wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]:
+def wrap(text: str, length: Callable[[str], float], max_width: float) -> list[str]:
     lines = []
     for paragraph in text.splitlines():
         line = ""
         for word in paragraph.split():
-            if line and font.getlength(f"{line} {word}") < max_width:
-                line += f" {word}"
-                continue
-            if line:
-                lines.append(line)
-            # a word wider than the bar is broken up
-            while font.getlength(word) > max_width:
-                end = next(n for n in range(2, len(word) + 1) if font.getlength(word[:n]) > max_width) - 1
-                lines.append(word[:end])
-                word = word[end:]
-            line = word
+            for i, piece in enumerate(PIECES.findall(word)):
+                longer = f"{line} {piece}" if line and i == 0 else line + piece
+                if line and length(longer) < max_width:
+                    line = longer
+                    continue
+                if line:
+                    lines.append(line)
+                # one wider than the bar is broken up
+                while length(piece) > max_width:
+                    end = next(n for n in range(2, len(piece) + 1) if length(piece[:n]) > max_width) - 1
+                    lines.append(piece[:end])
+                    piece = piece[end:]
+                line = piece
         if line:
             lines.append(line)
     return lines

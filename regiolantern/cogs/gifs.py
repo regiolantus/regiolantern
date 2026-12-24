@@ -21,7 +21,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from ..bot import Regiolantern
-from ..gifs import MAX_CAPTION, GifError, check_ffmpeg, make_gif, parse_seconds
+from ..gifs import MAX_CAPTION, GifError, check_ffmpeg, fallback_path, make_gif, parse_seconds
 from ..text import CUSTOM_EMOJI
 from .reminders import can_post
 
@@ -148,6 +148,8 @@ class Gifs(commands.Cog):
             log.warning("Making GIFs won't work: ffmpeg doesn't run here (%s).", problem)
         if not self.font.is_file():
             log.warning("There's no caption font at %s, so captions won't work.", self.font.absolute())
+        if not fallback_path():
+            log.warning("There's no fallback font, so captions in Chinese and the like show as boxes.")
 
     async def cog_unload(self) -> None:
         self.bot.tree.remove_command(self.menu.name, type=self.menu.type)
