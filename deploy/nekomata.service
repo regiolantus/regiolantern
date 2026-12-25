@@ -1,17 +1,17 @@
 [Unit]
-Description=Regiolantern Discord bot
+Description=nekomata Discord bot
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=regiolantern
-Group=regiolantern
-WorkingDirectory=/opt/regiolantern
-ExecStart=/opt/regiolantern/.venv/bin/python -m regiolantern
+User=nekomata
+Group=nekomata
+WorkingDirectory=/opt/nekomata
+ExecStart=/opt/nekomata/.venv/bin/python -m nekomata
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-# reminders are kept here: /var/lib/regiolantern, the one place the bot can write
-Environment=DATA_DIR=/var/lib/regiolantern
-StateDirectory=regiolantern
+# reminders are kept here: /var/lib/nekomata, the one place the bot can write
+Environment=DATA_DIR=/var/lib/nekomata
+StateDirectory=nekomata
 StateDirectoryMode=0700
 Restart=always
 RestartSec=15

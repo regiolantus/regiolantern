@@ -1,7 +1,7 @@
 """GIFs: makes images, GIFs and videos posted on Discord into GIFs, with a caption if wanted.
 
 Three ways to ask: /gif with a file, Apps > Make GIF on anyone's message, or a reply to one saying
-"r!gif <caption>". Discord doesn't tell bots which message a slash command replies to,
+"n!gif <caption>". Discord doesn't tell bots which message a slash command replies to,
 so /gif itself can't be used on someone else's.
 """
 
@@ -20,7 +20,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from ..bot import Regiolantern
+from ..bot import Nekomata
 from ..gifs import MAX_CAPTION, GifError, check_ffmpeg, fallback_path, make_gif, parse_seconds
 from ..text import CUSTOM_EMOJI
 from .reminders import can_post
@@ -132,7 +132,7 @@ class GifForm(discord.ui.Modal, title="Make GIF"):
 
 
 class Gifs(commands.Cog):
-    def __init__(self, bot: Regiolantern) -> None:
+    def __init__(self, bot: Nekomata) -> None:
         self.bot = bot
         self.font = bot.config.caption_font
         # who has a GIF on the way
@@ -190,7 +190,7 @@ class Gifs(commands.Cog):
     @commands.command(name="gif")
     @commands.guild_only()
     async def gif_reply(self, ctx: commands.Context, *, caption: commands.clean_content = "") -> None:
-        """Replying to a message with "r!gif <caption>", or a ping instead of the prefix."""
+        """Replying to a message with "n!gif <caption>", or a ping instead of the prefix."""
         if not can_post(ctx.bot_permissions, ctx.channel):
             return
         try:
@@ -297,5 +297,5 @@ class Gifs(commands.Cog):
         return discord.File(data, f"{source.name}.gif", spoiler=source.spoiler)
 
 
-async def setup(bot: Regiolantern) -> None:
+async def setup(bot: Nekomata) -> None:
     await bot.add_cog(Gifs(bot))

@@ -10,11 +10,11 @@ import discord
 import pytest
 from PIL import Image, ImageFont
 
-from regiolantern import emoji, gifs
-from regiolantern.cogs import gifs as cog_module
-from regiolantern.cogs.gifs import NOTHING_THERE, GifForm, Gifs, Source, download, find_source
-from regiolantern.gifs import GifError, clip_length, fit, make_gif, parse_seconds, probe, wrap
-from regiolantern.webp import read_animation
+from nekomata import emoji, gifs
+from nekomata.cogs import gifs as cog_module
+from nekomata.cogs.gifs import NOTHING_THERE, GifForm, Gifs, Source, download, find_source
+from nekomata.gifs import GifError, clip_length, fit, make_gif, parse_seconds, probe, wrap
+from nekomata.webp import read_animation
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg isn't installed")
 PLENTY = 10 * 1024 * 1024

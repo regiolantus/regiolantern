@@ -15,7 +15,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from ..bot import Regiolantern
+from ..bot import Nekomata
 from ..site import SiteError
 from ..text import from_a_person, to_comment
 
@@ -37,7 +37,7 @@ ANNOUNCEMENTS_CHECKED = 50
 
 
 class Ramblings(commands.Cog):
-    def __init__(self, bot: Regiolantern) -> None:
+    def __init__(self, bot: Nekomata) -> None:
         self.bot = bot
         self.site = bot.site
         # slug -> thread id, for threads that are open
@@ -327,5 +327,5 @@ class Ramblings(commands.Cog):
         return names[author.id]
 
 
-async def setup(bot: Regiolantern) -> None:
+async def setup(bot: Nekomata) -> None:
     await bot.add_cog(Ramblings(bot))

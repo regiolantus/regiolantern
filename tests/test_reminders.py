@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock
 import discord
 import pytest
 
-from regiolantern.cogs.reminders import MAX_CHOICES, MAX_REMINDERS, Reminders
-from regiolantern.reminders import ReminderStore
+from nekomata.cogs.reminders import MAX_CHOICES, MAX_REMINDERS, Reminders
+from nekomata.reminders import ReminderStore
 
 NEW_YORK = "America/New_York"
 ME, SOMEONE, GUILD, CHANNEL = 7, 8, 20, 30

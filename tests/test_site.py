@@ -2,7 +2,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from regiolantern.site import Site, SiteError
+from nekomata.site import Site, SiteError
 
 FEED = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>t</title>
 <item><title>B &amp; C</title><link>{base}/ramblings/b</link><description>I&apos;m here</description></item>

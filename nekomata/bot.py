@@ -7,13 +7,13 @@ from .config import Config
 from .reminders import ReminderStore
 from .site import Site
 
-COGS = ("regiolantern.cogs.ramblings", "regiolantern.cogs.reminders", "regiolantern.cogs.gifs")
+COGS = ("nekomata.cogs.ramblings", "nekomata.cogs.reminders", "nekomata.cogs.gifs")
 
 # for commands typed as a message; pinging the bot works too. phones like to start with a capital
-PREFIXES = ("r!", "R!")
+PREFIXES = ("n!", "N!")
 
 
-class Regiolantern(commands.Bot):
+class Nekomata(commands.Bot):
     def __init__(self, config: Config) -> None:
         intents = discord.Intents.none()
         intents.guilds = True

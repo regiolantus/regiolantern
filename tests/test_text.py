@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from regiolantern.text import MAX_BODY, body_of, to_comment
+from nekomata.text import MAX_BODY, body_of, to_comment
 
 from .fakes import message
 

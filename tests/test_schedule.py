@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, time
 
 import pytest
 
-from regiolantern.schedule import (
+from nekomata.schedule import (
     BadInput,
     describe_repeat,
     find_zones,

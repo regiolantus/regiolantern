@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
-from regiolantern.site import Post, Site, SiteError
+from nekomata.site import Post, Site, SiteError
 
 SITE = "https://site.test"
 CHANNEL_ID = 10
 THREAD_ID = 500
-BOT = SimpleNamespace(id=1, bot=True, display_name="Regiolantern")
+BOT = SimpleNamespace(id=1, bot=True, display_name="nekomata")
 
 
 def member(id: int = 7, nick: str = "Nick") -> Any:

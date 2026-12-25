@@ -1,4 +1,4 @@
-# Regiolantern
+# nekomata
 
 The Discord bot for [my site](https://site.regiolantus.workers.dev). Each [rambling](https://site.regiolantus.workers.dev/ramblings) gets a Discord thread, and comments go both ways between the two.
 
@@ -32,7 +32,7 @@ Makes an image, GIF or video posted on Discord into a GIF, with a caption in a w
 
 - `/gif file [caption] [start] [duration]` with a file of your own
 - right-click anyone's message (hold it on a phone), then **Apps > Make GIF**
-- reply to anyone's message with `r!gif your caption`, or `@Regiolantern gif your caption`
+- reply to anyone's message with `n!gif your caption`, or `@nekomata gif your caption`
 
 Discord doesn't tell bots which message a slash command replies to, which is why `/gif` itself can't caption someone else's.
 
@@ -44,14 +44,14 @@ It needs [ffmpeg](https://ffmpeg.org), and a font for the captions: `futura.otf`
 
 | path | what |
 | --- | --- |
-| `regiolantern/cogs/` | one file per feature. To add one, write a cog and list it in `COGS` in `bot.py` |
-| `regiolantern/site.py` | client for the site, with the sync API described at the top |
-| `regiolantern/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
-| `regiolantern/reminders.py` | where reminders are kept |
-| `regiolantern/gifs.py` | makes GIFs with ffmpeg, and draws the captions |
-| `regiolantern/emoji.py` | finds emoji, and has a picture of each in `twemoji.zip` |
-| `regiolantern/webp.py` | reads animated WebP, which ffmpeg can't |
-| `regiolantern/text.py` | turns Discord messages into plain text |
+| `nekomata/cogs/` | one file per feature. To add one, write a cog and list it in `COGS` in `bot.py` |
+| `nekomata/site.py` | client for the site, with the sync API described at the top |
+| `nekomata/schedule.py` | reads the times, dates and repeats people type, and works out when they fall |
+| `nekomata/reminders.py` | where reminders are kept |
+| `nekomata/gifs.py` | makes GIFs with ffmpeg, and draws the captions |
+| `nekomata/emoji.py` | finds emoji, and has a picture of each in `twemoji.zip` |
+| `nekomata/webp.py` | reads animated WebP, which ffmpeg can't |
+| `nekomata/text.py` | turns Discord messages into plain text |
 | `deploy/` | the systemd service |
 
 ## Local dev
@@ -61,7 +61,7 @@ Needs [uv](https://docs.astral.sh/uv/).
 ```sh
 uv sync
 cp .env.example .env     # fill it in; never commit it
-uv run python -m regiolantern
+uv run python -m nekomata
 uv run pytest
 uv run ruff check . && uv run ruff format .
 ```
@@ -80,14 +80,14 @@ For Oracle Linux 8. The bot only makes outgoing connections, so no ports need op
 
 ```sh
 sudo dnf install -y git python3.12
-sudo useradd --system --no-create-home --home-dir /opt/regiolantern --shell /sbin/nologin regiolantern
-sudo git clone https://github.com/regiolantus/regiolantern.git /opt/regiolantern
-sudo python3.12 -m venv /opt/regiolantern/.venv
-sudo /opt/regiolantern/.venv/bin/pip install -e /opt/regiolantern
+sudo useradd --system --no-create-home --home-dir /opt/nekomata --shell /sbin/nologin nekomata
+sudo git clone https://github.com/regiolantus/nekomata.git /opt/nekomata
+sudo python3.12 -m venv /opt/nekomata/.venv
+sudo /opt/nekomata/.venv/bin/pip install -e /opt/nekomata
 
 # settings, readable by the bot only
-sudo install -m 600 -o regiolantern -g regiolantern /opt/regiolantern/.env.example /opt/regiolantern/.env
-sudo vi /opt/regiolantern/.env
+sudo install -m 600 -o nekomata -g nekomata /opt/nekomata/.env.example /opt/nekomata/.env
+sudo vi /opt/nekomata/.env
 
 # ffmpeg, which Oracle Linux doesn't package. it has to match the processor: amd64, or arm64 on ARM
 arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
@@ -96,28 +96,28 @@ tar xf ffmpeg-release-$arch-static.tar.xz
 sudo install -m 755 ffmpeg-*-$arch-static/ffmpeg ffmpeg-*-$arch-static/ffprobe /usr/local/bin/
 
 # the caption font, copied to the server beforehand
-sudo install -d -m 700 -o regiolantern -g regiolantern /var/lib/regiolantern
-sudo install -m 600 -o regiolantern -g regiolantern futura.otf /var/lib/regiolantern/futura.otf
+sudo install -d -m 700 -o nekomata -g nekomata /var/lib/nekomata
+sudo install -m 600 -o nekomata -g nekomata futura.otf /var/lib/nekomata/futura.otf
 
 # the one for Chinese, Japanese and Korean captions
 sudo dnf install -y google-noto-sans-cjk-ttc-fonts
 
 # lets systemd run it under SELinux
-sudo restorecon -R /opt/regiolantern
-sudo cp /opt/regiolantern/deploy/regiolantern.service /etc/systemd/system/
+sudo restorecon -R /opt/nekomata
+sudo cp /opt/nekomata/deploy/nekomata.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now regiolantern
+sudo systemctl enable --now nekomata
 ```
 
-Logs: `sudo journalctl -u regiolantern -f`
+Logs: `sudo journalctl -u nekomata -f`
 
 To update:
 
 ```sh
-sudo git -C /opt/regiolantern pull
-sudo /opt/regiolantern/.venv/bin/pip install -e /opt/regiolantern
+sudo git -C /opt/nekomata pull
+sudo /opt/nekomata/.venv/bin/pip install -e /opt/nekomata
 # in case the service changed
-sudo cp /opt/regiolantern/deploy/regiolantern.service /etc/systemd/system/
+sudo cp /opt/nekomata/deploy/nekomata.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl restart regiolantern
+sudo systemctl restart nekomata
 ```

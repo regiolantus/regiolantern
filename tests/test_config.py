@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from regiolantern.bot import COGS, Regiolantern
-from regiolantern.config import ConfigError, load_config
+from nekomata.bot import COGS, Nekomata
+from nekomata.config import ConfigError, load_config
 
 ENV = {
     "DISCORD_TOKEN": "bot-token",
@@ -51,7 +51,7 @@ def test_the_caption_font_sits_with_the_data_unless_told_otherwise():
 
 
 async def test_the_bot_loads_its_features(tmp_path):
-    bot = Regiolantern(load_config(ENV | {"DATA_DIR": str(tmp_path / "new")}))
+    bot = Nekomata(load_config(ENV | {"DATA_DIR": str(tmp_path / "new")}))
     for cog in COGS:
         await bot.load_extension(cog)
     assert {c.name for c in bot.tree.get_commands()} == {"open-thread", "remind", "gif", "Make GIF"}
@@ -63,4 +63,4 @@ async def test_the_bot_loads_its_features(tmp_path):
 def test_an_unusable_data_dir_is_a_config_error(tmp_path):
     (tmp_path / "file").touch()
     with pytest.raises(ConfigError, match="DATA_DIR"):
-        Regiolantern(load_config(ENV | {"DATA_DIR": str(tmp_path / "file")}))
+        Nekomata(load_config(ENV | {"DATA_DIR": str(tmp_path / "file")}))

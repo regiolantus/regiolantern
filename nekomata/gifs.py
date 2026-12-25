@@ -159,7 +159,7 @@ async def unpack_webp(source: Path, media: Media, folder: Path, start: float, le
     width, height = fit(media.width, media.height, min(media.width, SIZES[0][0]))
     args = (source, output, str(start), str(length), str(width), str(height))
     try:
-        await run(sys.executable, "-m", "regiolantern.webp", *args)
+        await run(sys.executable, "-m", "nekomata.webp", *args)
     except ProcessFailed as err:
         raise GifError("I can't read that WebP. It may be damaged.") from err
     return output

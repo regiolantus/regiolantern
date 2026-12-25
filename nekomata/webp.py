@@ -1,6 +1,6 @@
 """Reads animated WebP, which ffmpeg can't. Pillow can, and turns it into something ffmpeg reads.
 
-Unpacking runs as a process of its own (python -m regiolantern.webp), so that a file that takes too
+Unpacking runs as a process of its own (python -m nekomata.webp), so that a file that takes too
 long or too much memory can be stopped without the bot.
 """
 

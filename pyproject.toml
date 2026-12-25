@@ -1,5 +1,5 @@
 [project]
-name = "regiolantern"
+name = "nekomata"
 version = "0.1.0"
 description = "Discord bot for regiolantus: keeps the site's rambling comments and their Discord threads in sync, sends reminders, and makes GIFs."
 readme = "README.md"
@@ -23,10 +23,10 @@ requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["regiolantern*"]
+include = ["nekomata*"]
 
 [tool.setuptools.package-data]
-regiolantern = ["twemoji.zip"]
+nekomata = ["twemoji.zip"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

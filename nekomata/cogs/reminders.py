@@ -13,7 +13,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from ..bot import Regiolantern
+from ..bot import Nekomata
 from ..reminders import Reminder
 from ..schedule import (
     DAYS,
@@ -72,7 +72,7 @@ def choices(labels: dict[str, str]) -> list[app_commands.Choice[str]]:
 class Reminders(commands.Cog):
     remind = app_commands.Group(name="remind", description="Reminders for you.", guild_only=True)
 
-    def __init__(self, bot: Regiolantern) -> None:
+    def __init__(self, bot: Nekomata) -> None:
         self.bot = bot
         self.store = bot.reminders
         # reminder id -> when to try again, after discord had trouble
@@ -382,5 +382,5 @@ class Reminders(commands.Cog):
         return False
 
 
-async def setup(bot: Regiolantern) -> None:
+async def setup(bot: Nekomata) -> None:
     await bot.add_cog(Reminders(bot))

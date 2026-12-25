@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import discord
 import pytest
 
-from regiolantern.cogs.ramblings import MAX_THREAD_NAME, PAGE, Ramblings
+from nekomata.cogs.ramblings import MAX_THREAD_NAME, PAGE, Ramblings
 
 from .fakes import BOT, CHANNEL_ID, SITE, THREAD_ID, Channel, FakeSite, message, not_found, user
 
